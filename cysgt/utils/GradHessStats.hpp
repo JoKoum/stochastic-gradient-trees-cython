@@ -2,11 +2,14 @@
 #define GRADHESSSTATS
 
 #include <iostream>
+#include <istream>
+#include <ostream>
 #include <vector>
 #include <limits>
 #include <algorithm>
 #include <math.h>
 #include "GradHess.hpp"
+#include "Serialization.hpp"
 
 class GradHessStats
 {
@@ -115,6 +118,27 @@ class GradHessStats
         double hessTermVariance = 0.25 * variance.hessian * pow(deltaPrediction,4.0);
         return std::max(0.0,gradTermVariance + hessTermVariance + pow(deltaPrediction,3.0) * covariance);
     }
+    // ---- serialisation -------------------------------------------------
+    // Written as whitespace-separated text; the caller is responsible for
+    // setting the stream precision (see StochasticGradientTree::serialize).
+    void serialize(std::ostream &os) const
+    {
+        os << mSum.gradient << ' ' << mSum.hessian << ' '
+           << mScaledVariance.gradient << ' ' << mScaledVariance.hessian << ' '
+           << mScaledCovariance << ' ' << mObservations;
+    }
+
+    void deserialize(std::istream &is)
+    {
+        mSum.gradient = cysgt::readDouble(is);
+        mSum.hessian = cysgt::readDouble(is);
+        mScaledVariance.gradient = cysgt::readDouble(is);
+        mScaledVariance.hessian = cysgt::readDouble(is);
+        mScaledCovariance = cysgt::readDouble(is);
+        is >> mObservations;
+    }
+    // --------------------------------------------------------------------
+
     static double combineMean(double m1, int n1, double m2, int n2)
     {
         if (n1 == 0)

@@ -1,8 +1,7 @@
+# distutils: language = c++
 from libcpp.vector cimport vector
-import numpy as np
-from cpython.mem cimport PyMem_Malloc, PyMem_Free
-from libc.string cimport memcpy
 from libcpp.string cimport string
+import numpy as np
 
 cdef extern from "utils/StochasticGradientTree.hpp":
     cdef cppclass StochasticGradientTree:
@@ -15,7 +14,8 @@ cdef extern from "utils/StochasticGradientTree.hpp":
         vector[double] upper_bounds
         vector[double] lower_bounds
         double learning_rate
-        StochasticGradientTree(string, int, int, int, double, double, vector[double], vector[double], double)
+        StochasticGradientTree() except +
+        StochasticGradientTree(string, int, int, int, double, double, vector[double], vector[double], double) except +
         int getEpochs()
         void setEpochs(int)
         int getBins()
@@ -34,96 +34,167 @@ cdef extern from "utils/StochasticGradientTree.hpp":
         void setBounds(vector[double], vector[double])
         int getIsFit()
         int getClassifierType()
-        vector[vector[int]] createFeatures(vector[vector[double]], vector[double], vector[double])
-        void train(vector[int], double)
-        void fit(vector[vector[double]], vector[double])
-        vector[vector[double]] predictProba(vector[vector[double]])
+        vector[vector[int]] createFeatures(vector[vector[double]], vector[double], vector[double]) except +
+        void train(vector[int], double) except +
+        void fit(vector[vector[double]], vector[double]) except +
+        vector[vector[double]] predictProba(vector[vector[double]]) except +
+        string serialize() except +
+        void deserialize(string) except +
+
+
+def _sgt_rebuild(cls, bytes state, object attrs):
+    """Reconstruct an instance from a serialised C++ state blob.
+
+    Kept at module level so that pickle can find it. `attrs` carries the
+    __dict__ of Python-level subclasses (sklearn wants those for get_params).
+    """
+    cdef PyStochasticGradientTree obj = cls.__new__(cls)
+    obj._load(state)
+    if hasattr(obj, "__dict__"):
+        obj.__dict__.update(obj._params_from_state())
+        if attrs:
+            obj.__dict__.update(attrs)
+    return obj
 
 
 cdef class PyStochasticGradientTree:
-    cpdef StochasticGradientTree *_thisptr
-    cpdef string ob
-    cpdef int binNo
-    cpdef int batch_size 
-    cpdef int epochNo 
-    cpdef double l 
-    cpdef double g 
-    cpdef vector[double] upper 
-    cpdef vector[double] lower 
-    cpdef double lr
+    cdef StochasticGradientTree *_thisptr
+    cdef public bytes ob
+    cdef public int binNo
+    cdef public int batch_size
+    cdef public int epochNo
+    cdef public double l
+    cdef public double g
+    cdef public list upper
+    cdef public list lower
+    cdef public double lr
+
+    def __cinit__(self):
+        # Runs before __init__ and before __setstate__/__reduce__ rebuilding,
+        # so the pointer is always in a defined state for __dealloc__.
+        self._thisptr = NULL
 
     def __init__(self, string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, vector[double] upper = vector[double](), vector[double] lower = vector[double](), double lr = 1.0):
         self._thisptr = new StochasticGradientTree(ob, binNo, batch_size, epochNo, l, g, upper, lower, lr)
-        self.ob = ob 
-        self.binNo = binNo
-        self.batch_size = batch_size
-        self.epochNo = epochNo
-        self.l = l
-        self.g = g
-        self.upper = upper
-        self.lower = lower
-        self.lr = lr
+        self._sync_params()
 
-    cpdef bytes get_data(self):
+    def __dealloc__(self):
+        # Was PyMem_Free on a pointer that came from C++ `new`: mismatched
+        # allocator, and the destructor never ran, so the whole tree leaked.
+        if self._thisptr != NULL:
+            del self._thisptr
+            self._thisptr = NULL
+
+    cdef void _sync_params(self) except *:
+        self.ob = self._thisptr.obType
+        self.binNo = self._thisptr.bins
+        self.batch_size = self._thisptr.batchSize
+        self.epochNo = self._thisptr.epochs
+        self.l = self._thisptr.mLambda
+        self.g = self._thisptr.gamma
+        self.upper = list(self._thisptr.upper_bounds)
+        self.lower = list(self._thisptr.lower_bounds)
+        self.lr = self._thisptr.learning_rate
+
+    cdef void _load(self, bytes state) except *:
+        if self._thisptr != NULL:
+            del self._thisptr
+            self._thisptr = NULL
+        self._thisptr = new StochasticGradientTree()
+        self._thisptr.deserialize(state)
+        self._sync_params()
+
+    def _params_from_state(self):
+        """Constructor keyword values implied by the current C++ state."""
+        objective = <bytes>self._thisptr.obType
+        return {
+            "objective": objective,
+            "bins": self._thisptr.bins,
+            "batch_size": self._thisptr.batchSize,
+            "epochs": self._thisptr.epochs,
+            "m_lambda": self._thisptr.mLambda,
+            "gamma": self._thisptr.gamma,
+            "upper_bounds": list(self._thisptr.upper_bounds),
+            "lower_bounds": list(self._thisptr.lower_bounds),
+            "lr": self._thisptr.learning_rate,
+            "_estimator_type": "classifier" if objective == b"classification" else "regressor",
+        }
+
+    # ---- persistence ---------------------------------------------------
+
+    def to_bytes(self):
+        """Full model state: hyperparameters, bounds, tree topology and the
+        per-leaf gradient/Hessian statistics. Reloading gives a model that
+        continues training exactly where this one stopped."""
         if self._thisptr == NULL:
-            return None
-        return <bytes>(<char *>self._thisptr)
+            raise ValueError("model is not initialised")
+        return self._thisptr.serialize()
 
-    cpdef void set_data(self, bytes thisptr):
-        PyMem_Free(self._thisptr)
-        self._thisptr = <StochasticGradientTree*>PyMem_Malloc(sizeof(StochasticGradientTree))
-        if not self._thisptr:
-            raise MemoryError()
-        memcpy(self._thisptr, <char *>thisptr, sizeof(StochasticGradientTree))
+    @classmethod
+    def from_bytes(cls, bytes state):
+        return _sgt_rebuild(cls, state, None)
+
+    def save(self, path):
+        with open(path, "wb") as fh:
+            fh.write(self.to_bytes())
+
+    @classmethod
+    def load(cls, path):
+        with open(path, "rb") as fh:
+            return cls.from_bytes(fh.read())
+
+    def __reduce__(self):
+        # Replaces the old __getstate__/__setstate__ pair, which memcpy'd the
+        # raw bytes of the C++ object. That copied pointers rather than the
+        # data behind them, and `<bytes>(<char*>ptr)` truncated at the first
+        # NUL byte, so the payload was empty in practice.
+        if self._thisptr == NULL:
+            raise ValueError("cannot pickle an uninitialised PyStochasticGradientTree")
+        cdef bytes state = self._thisptr.serialize()
+        attrs = getattr(self, "__dict__", None)
+        return (_sgt_rebuild, (type(self), state, attrs))
 
     property thisptr:
-        def __get__(self):    
+        def __get__(self):
             return [(self._thisptr.obType, self._thisptr.bins,
                 self._thisptr.batchSize, self._thisptr.epochs,
                 self._thisptr.mLambda, self._thisptr.gamma,
                 self._thisptr.upper_bounds, self._thisptr.lower_bounds,
                 self._thisptr.learning_rate)]
-        def __set__(self, values):
-            self._thisptr = <StochasticGradientTree*>PyMem_Malloc(sizeof(StochasticGradientTree))
-            if not self._thisptr:
-                raise MemoryError()
-            ob, binNo, batch_size, epochNo, l, g, upper, lower, lr = values
-            self._thisptr.obType = ob
-            self._thisptr.bins = binNo
-            self._thisptr.batchSize = batch_size
-            self._thisptr.epochs = epochNo
-            self._thisptr.mLambda = l
-            self._thisptr.gamma = g
-            self._thisptr.upper_bounds = upper
-            self._thisptr.lower_bounds = lower
-            self._thisptr.learning_rate = lr
-    
+
+    # ---- parameters ----------------------------------------------------
+
     def setEpochs(self, int d):
         self._thisptr.setEpochs(d)
-    
+        self.epochNo = d
+
     def getEpochs(self):
         return self._thisptr.getEpochs()
 
     def setBins(self, int b):
         self._thisptr.setBins(b)
-    
+        self.binNo = b
+
     def getBins(self):
         return self._thisptr.getBins()
 
     def setTrainBatchSize(self, int bs):
         self._thisptr.setTrainBatchSize(bs)
+        self.batch_size = bs
 
     def getTrainBatchSize(self):
         return self._thisptr.getTrainBatchSize()
 
     def setLambda(self, double l):
         self._thisptr.setLambda(l)
-    
+        self.l = l
+
     def getLambda(self):
         return self._thisptr.getLambda()
 
     def setGamma(self, double g):
         self._thisptr.setGamma(g)
+        self.g = g
 
     def getGamma(self):
         return self._thisptr.getGamma()
@@ -136,10 +207,13 @@ cdef class PyStochasticGradientTree:
 
     def set_learning_rate(self, double lr):
         self._thisptr.setLearningRate(lr)
+        self.lr = lr
 
     def is_fit(self):
-        return self._thisptr.getIsFit() 
-        
+        return self._thisptr.getIsFit()
+
+    # ---- fit / predict -------------------------------------------------
+
     def fit(self, X, y):
         if hasattr(X, "dtypes") and hasattr(X, "__array__"):
             X = X.to_numpy()
@@ -156,7 +230,8 @@ cdef class PyStochasticGradientTree:
             y = y.to_numpy().tolist()
 
         self._thisptr.fit(X, y)
-    
+        self._sync_params()
+
     def predict_proba(self, X):
         if hasattr(X, "dtypes") and hasattr(X, "__array__"):
             X = X.to_numpy()
@@ -166,11 +241,11 @@ cdef class PyStochasticGradientTree:
             upper_bounds = np.max(X, axis=0).tolist()
             lower_bounds = np.min(X, axis=0).tolist()
             self._thisptr.setBounds(upper_bounds, lower_bounds)
-            
+
         X = X.tolist()
         return np.array(self._thisptr.predictProba(X))
 
-    def predict(self, X):        
+    def predict(self, X):
         y_pred = self.predict_proba(X)
 
         classifier = self._thisptr.getClassifierType()
@@ -180,14 +255,6 @@ cdef class PyStochasticGradientTree:
         elif classifier == 1:
             return [np.max(pred) for pred in y_pred]
 
-    def __copy__(self):
-        return PyStochasticGradientTree(self.ob, self.binNo, self.batch_size, self.epochNo, self.l, self.g, self.upper, self.lower, self.lr)
-
-    def __dealloc__(self):
-        PyMem_Free(self._thisptr)
-
-    def __getstate__(self):
-        return self.get_data()
-
-    def __setstate__(self, state):
-        self.set_data(state)
+    # NOTE: __copy__ is deliberately gone. It used to return a *fresh, untrained*
+    # tree built from the hyperparameters, so copy.copy() silently discarded the
+    # model. copy/deepcopy now go through __reduce__ and produce a real copy.

@@ -1,6 +1,6 @@
 from SGTWrapper import PyStochasticGradientTree as StochasticGradientTree
 from sklearn.base import BaseEstimator
-from copy import deepcopy
+
 
 class SGTClassifier(StochasticGradientTree):
     def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0):
@@ -25,23 +25,15 @@ class SGTClassifier(StochasticGradientTree):
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
         self.lr = learning_rate
-    
-    def __copy__(self):
-        return SGTClassifier(self.objective, self.bins, self.batch_size, self.epochs, self.m_lambda, self.gamma, self.upper_bounds, self.lower_bounds, self.lr)
 
-    def __deepcopy__(self, memo):
-        result = self
-        memo[id(self)] = result
-        for k, v in self.__dict__.items():
-            setattr(result, k, deepcopy(v, memo))
-        return result
+    # __copy__, __deepcopy__, __getstate__ and __setstate__ have been removed.
+    # PyStochasticGradientTree.__reduce__ now serialises the C++ model and the
+    # subclass __dict__, so copy, deepcopy and pickle all work by inheritance.
+    # The old __deepcopy__ did `result = self` and mutated it in place, which
+    # returned an alias rather than a copy: sklearn.base.clone and
+    # cross_val_score were sharing a single tree across folds.
 
-    def __getstate__(self):
-        return super(SGTClassifier, self).__getstate__()
 
-    def __setstate__(self, state):
-        super(SGTClassifier, self).__setstate__(state)
-  
 class SGTRegressor(StochasticGradientTree):
     def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0):
         super().__init__(
@@ -65,22 +57,6 @@ class SGTRegressor(StochasticGradientTree):
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
         self.lr = learning_rate
-
-    def __copy__(self):
-        return SGTRegressor(self.objective, self.bins, self.batch_size, self.epochs, self.m_lambda, self.gamma, self.upper_bounds, self.lower_bounds, self.lr)
-
-    def __deepcopy__(self, memo):
-        result = self
-        memo[id(self)] = result
-        for k, v in self.__dict__.items():
-            setattr(result, k, deepcopy(v, memo))
-        return result
-
-    def __getstate__(self):
-        return super(SGTRegressor, self).__getstate__()
-
-    def __setstate__(self, state):
-        super(SGTRegressor, self).__setstate__(state)
 
 
 class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
@@ -127,4 +103,3 @@ class StochasticGradientTreeRegressor(SGTRegressor, BaseEstimator):
         self.gamma=gamma
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
-    
