@@ -2,6 +2,34 @@ from SGTWrapper import PyStochasticGradientTree as StochasticGradientTree
 from sklearn.base import BaseEstimator
 
 
+class _SyncedParams(BaseEstimator):
+    """BaseEstimator whose set_params also reaches the C++ model.
+
+    The inherited version only assigns Python attributes. The C++ model kept its
+    constructor values, so GridSearchCV scored the same settings every time.
+    """
+
+    def set_params(self, **params):
+        old = self.get_params()
+        super().set_params(**params)
+        new = self.get_params()
+        try:
+            if not self.is_fit():
+                self.__init__(**new)
+            else:
+                fixed = [k for k in new if k != "epochs" and new[k] is not old[k] and new[k] != old[k]]
+                if fixed:
+                    raise ValueError(
+                        "cannot change %s on a trained tree; use sklearn.base.clone() "
+                        "to get an untrained copy first" % ", ".join(fixed))
+                self.setEpochs(new["epochs"])
+        except Exception:
+            for name, value in old.items():
+                setattr(self, name, value)
+            raise
+        return self
+
+
 class SGTClassifier(StochasticGradientTree):
     def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0, max_depth=None, max_leaves=None):
         super().__init__(
@@ -66,7 +94,7 @@ class SGTRegressor(StochasticGradientTree):
         self.lr = learning_rate
 
 
-class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
+class StochasticGradientTreeClassifier(SGTClassifier, _SyncedParams):
     def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[], max_depth=None, max_leaves=None):
         super().__init__(
             objective=objective,
@@ -93,7 +121,7 @@ class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
         self.max_leaves=max_leaves
 
 
-class StochasticGradientTreeRegressor(SGTRegressor, BaseEstimator):
+class StochasticGradientTreeRegressor(SGTRegressor, _SyncedParams):
     def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[], max_depth=None, max_leaves=None):
         super().__init__(
             objective=objective,

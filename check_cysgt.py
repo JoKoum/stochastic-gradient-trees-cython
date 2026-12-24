@@ -12,9 +12,10 @@ import tempfile
 import numpy as np
 from sklearn.base import clone
 from sklearn.datasets import load_breast_cancer, load_iris
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GridSearchCV, cross_val_score, train_test_split
 
 from cysgt.StochasticGradientTree import StochasticGradientTreeClassifier as SGT
+from cysgt.StochasticGradientTree import StochasticGradientTreeRegressor
 from cysgt.utils.OneVsRestClassifier import OneVsRestClassifier
 
 # Loads the pickle in a brand new process, predicts, trains further, predicts.
@@ -81,6 +82,39 @@ def main():
               leaves == expected and t.get_depth() <= params.get("max_depth", expected)
               and np.array_equal(t.predict_proba(Xte), r.predict_proba(Xte)),
               "(%d leaves, depth %d)" % (leaves, t.get_depth()))
+
+    # set_params must reach the C++ model: same result as the constructor, and
+    # different from the defaults.
+    default = SGT()
+    default.fit(Xtr, ytr)
+    p_default = default.predict_proba(Xte)
+    for params in ({"bins": 8}, {"batch_size": 50}, {"epochs": 2}, {"m_lambda": 50.0}, {"gamma": 40.0},
+                   {"max_depth": 2}, {"max_leaves": 2}):
+        a, b = SGT(**params), SGT().set_params(**params)
+        a.fit(Xtr, ytr)
+        b.fit(Xtr, ytr)
+        pa = a.predict_proba(Xte)
+        check("set_params %s takes effect" % params,
+              np.array_equal(pa, b.predict_proba(Xte)) and not np.array_equal(pa, p_default))
+
+    r = StochasticGradientTreeRegressor().set_params(bins=8)
+    check("set_params on regressor", r.getBins() == 8 and r.thisptr[0][0] == b"regression")
+
+    try:
+        default.set_params(bins=8)
+        check("set_params on trained tree is refused", False)
+    except ValueError:
+        check("set_params on trained tree is refused",
+              default.bins == 64 and np.array_equal(default.predict_proba(Xte), p_default))
+    default.set_params(epochs=3)
+    check("epochs can change on a trained tree", default.getEpochs() == 3 and default.is_fit())
+
+    grid = [1, 2, None]
+    gs = GridSearchCV(SGT(), {"max_depth": grid}, scoring="accuracy", cv=3, error_score="raise").fit(X, y)
+    got = gs.cv_results_["mean_test_score"]
+    want = [cross_val_score(SGT(max_depth=d), X, y, scoring="accuracy", cv=3).mean() for d in grid]
+    check("grid search scores the requested settings",
+          np.allclose(got, want) and len(set(got)) > 1, "(%s)" % np.round(got, 3))
 
     iris = load_iris(as_frame=True)
     Xtr, Xte, ytr, yte = train_test_split(iris.data, iris.target, test_size=0.34, random_state=0)

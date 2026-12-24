@@ -88,6 +88,10 @@ cdef class PyStochasticGradientTree:
         self._thisptr = NULL
 
     def __init__(self, string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, vector[double] upper = vector[double](), vector[double] lower = vector[double](), double lr = 1.0, max_depth = None, max_leaves = None):
+        # __init__ can run again on a live object (set_params does this).
+        if self._thisptr != NULL:
+            del self._thisptr
+            self._thisptr = NULL
         self._thisptr = new StochasticGradientTree(ob, binNo, batch_size, epochNo, l, g, upper, lower, lr,
             _limit("max_depth", max_depth), _limit("max_leaves", max_leaves))
         self._sync_params()
