@@ -184,37 +184,59 @@ cdef class PyStochasticGradientTree:
 
     # ---- parameters ----------------------------------------------------
 
+    def _require_untrained(self, name):
+        # The tree copies these when it is created, so a later change would be
+        # silently ignored.
+        if self._thisptr.getFit():
+            raise ValueError("cannot change %s on a trained tree" % name)
+
+    def _sync_attr(self, name, value):
+        # Keep the constructor-parameter attributes of the Python subclasses in
+        # step, so that get_params, clone and set_params see the new value.
+        attrs = getattr(self, "__dict__", None)
+        if attrs is not None and name in attrs:
+            attrs[name] = value
+
     def setEpochs(self, int d):
         self._thisptr.setEpochs(d)
         self.epochNo = d
+        self._sync_attr("epochs", d)
 
     def getEpochs(self):
         return self._thisptr.getEpochs()
 
     def setBins(self, int b):
+        self._require_untrained("bins")
         self._thisptr.setBins(b)
         self.binNo = b
+        self._sync_attr("bins", b)
 
     def getBins(self):
         return self._thisptr.getBins()
 
     def setTrainBatchSize(self, int bs):
+        self._require_untrained("batch_size")
         self._thisptr.setTrainBatchSize(bs)
         self.batch_size = bs
+        self._sync_attr("batch_size", bs)
 
     def getTrainBatchSize(self):
         return self._thisptr.getTrainBatchSize()
 
     def setLambda(self, double l):
+        self._require_untrained("m_lambda")
         self._thisptr.setLambda(l)
         self.l = l
+        self._sync_attr("m_lambda", l)
 
     def getLambda(self):
         return self._thisptr.getLambda()
 
     def setGamma(self, double g):
+        self._require_untrained("gamma")
         self._thisptr.setGamma(g)
         self.g = g
+        self._sync_attr("gamma", g)
 
     def getGamma(self):
         return self._thisptr.getGamma()
@@ -228,6 +250,7 @@ cdef class PyStochasticGradientTree:
     def set_learning_rate(self, double lr):
         self._thisptr.setLearningRate(lr)
         self.lr = lr
+        self._sync_attr("lr", lr)
 
     def is_fit(self):
         return self._thisptr.getIsFit()

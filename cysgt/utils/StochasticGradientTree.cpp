@@ -109,6 +109,7 @@ bool StochasticGradientTree::getFit()
 void StochasticGradientTree::setTrainBatchSize(int bs)
 {
     batchSize = bs;
+    options.gracePeriod = bs;
 }
 
 int StochasticGradientTree::getTrainBatchSize()
@@ -119,6 +120,7 @@ int StochasticGradientTree::getTrainBatchSize()
 void StochasticGradientTree::setLambda(double l)
 {
     mLambda = l;
+    options.lambda = l;
 }
         
 double StochasticGradientTree::getLambda()
@@ -129,6 +131,7 @@ double StochasticGradientTree::getLambda()
 void StochasticGradientTree::setGamma(double g)
 {
     gamma = g;
+    options.gamma = g;
 }
 
 double StochasticGradientTree::getGamma()

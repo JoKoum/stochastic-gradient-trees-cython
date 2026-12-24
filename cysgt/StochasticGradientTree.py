@@ -15,7 +15,10 @@ class _SyncedParams(BaseEstimator):
         new = self.get_params()
         try:
             if not self.is_fit():
+                # Not a constructor parameter here, so carry it over.
+                lr = self.lr
                 self.__init__(**new)
+                self.set_learning_rate(lr)
             else:
                 fixed = [k for k in new if k != "epochs" and new[k] is not old[k] and new[k] != old[k]]
                 if fixed:

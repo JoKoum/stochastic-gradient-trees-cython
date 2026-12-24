@@ -97,6 +97,36 @@ def main():
         check("set_params %s takes effect" % params,
               np.array_equal(pa, b.predict_proba(Xte)) and not np.array_equal(pa, p_default))
 
+    for setter, name, value in (("setBins", "bins", 8), ("setTrainBatchSize", "batch_size", 50),
+                                ("setEpochs", "epochs", 2), ("setLambda", "m_lambda", 50.0),
+                                ("setGamma", "gamma", 40.0)):
+        a, b = SGT(**{name: value}), SGT()
+        getattr(b, setter)(value)
+        c = clone(b).set_params(max_depth=None)  # must not undo the setter
+        for t in (a, b, c):
+            t.fit(Xtr, ytr)
+        pa = a.predict_proba(Xte)
+        check("%s takes effect, also after clone" % setter,
+              np.array_equal(pa, b.predict_proba(Xte)) and np.array_equal(pa, c.predict_proba(Xte))
+              and not np.array_equal(pa, p_default))
+        if name != "epochs":
+            try:
+                getattr(default, setter)(value)
+                refused = False
+            except ValueError:
+                refused = getattr(default, name) != value
+            check("%s on trained tree is refused" % setter, refused)
+
+    a, b = SGT(), SGT()
+    a.set_learning_rate(0.3)
+    b.set_learning_rate(0.3)
+    b.set_params(bins=64)
+    a.fit(Xtr, ytr)
+    b.fit(Xtr, ytr)
+    check("set_params keeps the learning rate",
+          np.array_equal(a.predict_proba(Xte), b.predict_proba(Xte))
+          and not np.array_equal(a.predict_proba(Xte), p_default))
+
     r = StochasticGradientTreeRegressor().set_params(bins=8)
     check("set_params on regressor", r.getBins() == 8 and r.thisptr[0][0] == b"regression")
 
