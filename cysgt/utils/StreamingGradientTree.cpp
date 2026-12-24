@@ -1,6 +1,7 @@
 #include <vector>
 #include <iostream>
 #include <algorithm>
+#include <limits>
 #include <math.h>
 #include "GradHess.hpp"
 #include "GradHessStats.hpp"
@@ -49,6 +50,26 @@ int StreamingGradientTree::getNumSplits()
     return mNumSplits;
 }
 
+int StreamingGradientTree::getNumLeaves() const
+{
+    // Every split turns exactly one leaf into an internal node.
+    return mNumNodes - mNumSplits;
+}
+
+int StreamingGradientTree::maxChildren(const Node &leaf) const
+{
+    if (mOptions.maxDepth > 0 && leaf.mDepth >= mOptions.maxDepth)
+    {
+        return 0;
+    }
+    if (mOptions.maxLeaves > 0)
+    {
+        // Splitting replaces this leaf, so its own slot is reusable.
+        return mOptions.maxLeaves - getNumLeaves() + 1;
+    }
+    return std::numeric_limits<int>::max();
+}
+
 int StreamingGradientTree::getDepth()
 {
     return mMaxDepth;
@@ -57,7 +78,8 @@ int StreamingGradientTree::getDepth()
 void StreamingGradientTree::update(const std::vector<int> &features, const GradHess &gradHess)
 {
     Node *leaf = mRoot->getLeaf(features);
-    leaf->update(features, gradHess);
+    const int allowed = maxChildren(*leaf);
+    leaf->update(features, gradHess, allowed);
     mNumNodeUpdates++;
 
     if (leaf->mInstances % mOptions.gracePeriod != 0)
@@ -65,7 +87,7 @@ void StreamingGradientTree::update(const std::vector<int> &features, const GradH
         return;
     }
 
-    Split bestSplit = leaf->findBestSplit();
+    Split bestSplit = leaf->findBestSplit(allowed);
 
     double p = computePValue(bestSplit, leaf->mInstances);
 
@@ -77,6 +99,12 @@ void StreamingGradientTree::update(const std::vector<int> &features, const GradH
             mNumNodes += (int)leaf->mChildren.size();
             mNumSplits++;
             mMaxDepth = std::max(mMaxDepth, leaf->mChildren[0].mDepth);
+
+            if (mOptions.maxLeaves > 0 && getNumLeaves() >= mOptions.maxLeaves)
+            {
+                // No leaf can split any more; drop what the others collected.
+                mRoot->releaseAllSplitStats();
+            }
         }
     }
 }
@@ -111,7 +139,8 @@ void StreamingGradientTree::serialize(std::ostream &os) const
     os << '\n';
 
     os << mOptions.delta << ' ' << mOptions.gracePeriod << ' '
-       << mOptions.initialPrediction << ' ' << mOptions.lambda << ' ' << mOptions.gamma << '\n';
+       << mOptions.initialPrediction << ' ' << mOptions.lambda << ' ' << mOptions.gamma << ' '
+       << mOptions.maxDepth << ' ' << mOptions.maxLeaves << '\n';
 
     os << mNumNodes << ' ' << mNumNodeUpdates << ' ' << mMaxDepth << ' ' << mNumSplits << '\n';
 
@@ -138,6 +167,7 @@ StreamingGradientTree* StreamingGradientTree::deserialize(std::istream &is)
     options.initialPrediction = cysgt::readDouble(is);
     options.lambda = cysgt::readDouble(is);
     options.gamma = cysgt::readDouble(is);
+    is >> options.maxDepth >> options.maxLeaves;
 
     StreamingGradientTree *tree = new StreamingGradientTree(featureInfo, options);
     is >> tree->mNumNodes >> tree->mNumNodeUpdates >> tree->mMaxDepth >> tree->mNumSplits;

@@ -1,6 +1,7 @@
 #include <vector>
 #include <iostream>
 #include <limits>
+#include <algorithm>
 #include <math.h>
 #include "GradHess.hpp"
 #include "GradHessStats.hpp"
@@ -34,12 +35,7 @@ void Node::reset()
 {
     mUpdateStats = GradHessStats();
     mInstances = 0;
-
-    mSplitStats.assign(mFeatureInfo.size(), std::vector<GradHessStats>());
-    for (std::size_t i = 0; i < mFeatureInfo.size(); i++)
-    {
-        mSplitStats[i].assign(mFeatureInfo[i].categories, GradHessStats());
-    }
+    releaseSplitStats();
 }
 
 void Node::releaseSplitStats()
@@ -47,6 +43,15 @@ void Node::releaseSplitStats()
     // clear() destroys the inner vectors but leaves the outer buffer allocated;
     // swapping with an empty vector actually returns the memory.
     std::vector<std::vector<GradHessStats>>().swap(mSplitStats);
+}
+
+void Node::releaseAllSplitStats()
+{
+    releaseSplitStats();
+    for (std::size_t i = 0; i < mChildren.size(); i++)
+    {
+        mChildren[i].releaseAllSplitStats();
+    }
 }
 
 Node* Node::getLeaf(const std::vector<int> &features)
@@ -85,18 +90,54 @@ Node* Node::getLeaf(const std::vector<int> &features)
     return node;
 }
 
-void Node::update(const std::vector<int> &features, const GradHess &gradHess)
+void Node::update(const std::vector<int> &features, const GradHess &gradHess, int maxChildren)
 {
     mInstances++;
+    mUpdateStats.addObservation(gradHess);
+
+    if (maxChildren < 2)
+    {
+        return;
+    }
+    if (mSplitStats.empty())
+    {
+        mSplitStats.resize(mFeatureInfo.size());
+    }
     for (std::size_t i = 0; i < features.size(); i++)
     {
         if (features[i] == -1)
         {
             continue;
         }
-        mSplitStats[i][features[i]].addObservation(gradHess);
+        std::vector<GradHessStats> &bins = mSplitStats[i];
+        std::vector<GradHessStats>::iterator it = std::lower_bound(
+            bins.begin(), bins.end(), features[i],
+            [](const GradHessStats &b, int bin) { return b.bin < bin; });
+        if (it == bins.end() || it->bin != features[i])
+        {
+            const std::size_t pos = it - bins.begin();
+            if (bins.size() == bins.capacity())
+            {
+                // Grow in small steps, never past the number of bins: the
+                // default doubling would waste up to half of the block.
+                bins.reserve(std::min<std::size_t>(mFeatureInfo[i].categories, bins.size() + 4));
+            }
+            GradHessStats fresh;
+            fresh.bin = features[i];
+            it = bins.insert(bins.begin() + pos, fresh);
+        }
+        it->addObservation(gradHess);
     }
-    mUpdateStats.addObservation(gradHess);
+}
+
+std::vector<GradHessStats> Node::denseStats(std::size_t feature) const
+{
+    std::vector<GradHessStats> dense(mFeatureInfo[feature].categories);
+    for (const GradHessStats &b : mSplitStats[feature])
+    {
+        dense[b.bin] = b;
+    }
+    return dense;
 }
 
 double Node::predict() const
@@ -109,7 +150,7 @@ bool Node::checkIfSplit() const
     return isSplit;
 }
 
-Split Node::findBestSplit()
+Split Node::findBestSplit(int maxChildren)
 {
     Split best = Split();
     // We can try to update the prediction using the new gradient information
@@ -122,30 +163,31 @@ Split Node::findBestSplit()
     {
         Split candidate = Split();
         candidate.feature = (int)i;
+        std::vector<GradHessStats> stats = denseStats(i);
 
         if (mFeatureInfo[i].type == FeatureType::nominal)
         {
-            if (mHasSplit[i])
+            if (mHasSplit[i] || mFeatureInfo[i].categories > maxChildren)
             {
                 continue;
             }
-            candidate.deltaPredictions = std::vector<double>(mSplitStats[i].size());
+            candidate.deltaPredictions = std::vector<double>(stats.size());
             double lossMean = 0.0;
             double lossVar = 0.0;
             int observations = 0;
 
-            for (std::size_t j = 0; j < mSplitStats[i].size(); j++)
+            for (std::size_t j = 0; j < stats.size(); j++)
             {
-                double p = computeDeltaPrediction(mSplitStats[i][j].getMean());
-                double m = mSplitStats[i][j].getDeltaLossMean(p);
-                double s = mSplitStats[i][j].getDeltaLossVariance(p);
-                int n = mSplitStats[i][j].getObservationCount();
+                double p = computeDeltaPrediction(stats[j].getMean());
+                double m = stats[j].getDeltaLossMean(p);
+                double s = stats[j].getDeltaLossVariance(p);
+                int n = stats[j].getObservationCount();
                 candidate.deltaPredictions[j] = p;
                 lossMean = GradHessStats::combineMean(lossMean, observations, m, n);
                 lossVar = GradHessStats::combineVariance(lossMean, lossVar, observations, m, s, n);
                 observations += n;
             }
-            candidate.lossMean = lossMean + mSplitStats[i].size() * mOptions.gamma / mInstances;
+            candidate.lossMean = lossMean + stats.size() * mOptions.gamma / mInstances;
             candidate.lossVariance = lossVar;
         }
         else if (mFeatureInfo[i].type == FeatureType::ordinal)
@@ -156,7 +198,7 @@ Split Node::findBestSplit()
             for (int j = 0; j < mFeatureInfo[i].categories - 1; j++)
             {
                 forwardCumulativeSum[j] = GradHessStats();
-                forwardCumulativeSum[j].add(mSplitStats[i][j]);
+                forwardCumulativeSum[j].add(stats[j]);
                 if (j > 0)
                 {
                     forwardCumulativeSum[j].add(forwardCumulativeSum[j - 1]);
@@ -165,7 +207,7 @@ Split Node::findBestSplit()
             for (int j = mFeatureInfo[i].categories - 2; j >= 0; j--)
             {
                 backwardCumulativeSum[j] = GradHessStats();
-                backwardCumulativeSum[j].add(mSplitStats[i][j + 1]);
+                backwardCumulativeSum[j].add(stats[j + 1]);
                 if ((std::size_t)(j + 1) < backwardCumulativeSum.size())
                 {
                     backwardCumulativeSum[j].add(backwardCumulativeSum[j + 1]);
@@ -290,7 +332,7 @@ void Node::serialize(std::ostream &os) const
         os << mSplitStats[i].size();
         for (std::size_t j = 0; j < mSplitStats[i].size(); j++)
         {
-            os << ' ';
+            os << ' ' << mSplitStats[i][j].bin << ' ';
             mSplitStats[i][j].serialize(os);
         }
         os << '\n';
@@ -345,6 +387,7 @@ void Node::deserialize(std::istream &is, const std::vector<FeatureInfo> &feature
         mSplitStats[i].assign(m, GradHessStats());
         for (std::size_t j = 0; j < m; j++)
         {
+            is >> mSplitStats[i][j].bin;
             mSplitStats[i][j].deserialize(is);
         }
     }

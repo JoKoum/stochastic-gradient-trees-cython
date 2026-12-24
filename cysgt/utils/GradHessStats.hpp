@@ -20,7 +20,12 @@ class GradHessStats
     int mObservations = 0;
     
     public :
-    
+
+    // Which bin these statistics belong to, when stored in Node::mSplitStats.
+    // Lives here because it fits in the padding after mObservations: a separate
+    // {bin, stats} struct would be 56 bytes instead of 48.
+    int bin = -1;
+
     GradHessStats()
     {
         mSum = GradHess();

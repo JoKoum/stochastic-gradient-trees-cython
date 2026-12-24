@@ -15,7 +15,7 @@ cdef extern from "utils/StochasticGradientTree.hpp":
         vector[double] lower_bounds
         double learning_rate
         StochasticGradientTree() except +
-        StochasticGradientTree(string, int, int, int, double, double, vector[double], vector[double], double) except +
+        StochasticGradientTree(string, int, int, int, double, double, vector[double], vector[double], double, int, int) except +
         int getEpochs()
         void setEpochs(int)
         int getBins()
@@ -30,6 +30,8 @@ cdef extern from "utils/StochasticGradientTree.hpp":
         double getGamma()
         int getDepth()
         int getTotalNodes()
+        int getMaxDepth()
+        int getMaxLeaves()
         void setLearningRate(double)
         void setBounds(vector[double], vector[double])
         int getIsFit()
@@ -57,6 +59,15 @@ def _sgt_rebuild(cls, bytes state, object attrs):
     return obj
 
 
+def _limit(name, value):
+    """Convert an optional growth limit to the C++ convention (0 = unlimited)."""
+    if value is None:
+        return 0
+    if value < 1:
+        raise ValueError("%s must be None or at least 1, got %r" % (name, value))
+    return value
+
+
 cdef class PyStochasticGradientTree:
     cdef StochasticGradientTree *_thisptr
     # Not `public`: subclasses keep their own batch_size/lr in __dict__, and a C
@@ -76,8 +87,9 @@ cdef class PyStochasticGradientTree:
         # so the pointer is always in a defined state for __dealloc__.
         self._thisptr = NULL
 
-    def __init__(self, string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, vector[double] upper = vector[double](), vector[double] lower = vector[double](), double lr = 1.0):
-        self._thisptr = new StochasticGradientTree(ob, binNo, batch_size, epochNo, l, g, upper, lower, lr)
+    def __init__(self, string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, vector[double] upper = vector[double](), vector[double] lower = vector[double](), double lr = 1.0, max_depth = None, max_leaves = None):
+        self._thisptr = new StochasticGradientTree(ob, binNo, batch_size, epochNo, l, g, upper, lower, lr,
+            _limit("max_depth", max_depth), _limit("max_leaves", max_leaves))
         self._sync_params()
 
     def __dealloc__(self):
@@ -119,6 +131,8 @@ cdef class PyStochasticGradientTree:
             "upper_bounds": list(self._thisptr.upper_bounds),
             "lower_bounds": list(self._thisptr.lower_bounds),
             "lr": self._thisptr.learning_rate,
+            "max_depth": self._thisptr.getMaxDepth() or None,
+            "max_leaves": self._thisptr.getMaxLeaves() or None,
             "_estimator_type": "classifier" if objective == b"classification" else "regressor",
         }
 

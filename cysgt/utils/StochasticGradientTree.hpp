@@ -34,7 +34,8 @@ class StochasticGradientTree
         // deserialize(); they carry no tree until then.
         StochasticGradientTree();
         StochasticGradientTree(std::string ob, int binNo, int batch_size, int epochNo, double l, double g,
-                               std::vector<double> upper, std::vector<double> lower, double lr);
+                               std::vector<double> upper, std::vector<double> lower, double lr,
+                               int maxDepth, int maxLeaves);
         ~StochasticGradientTree();
 
         // Owns `tree`. Copying would double-delete it.
@@ -55,6 +56,8 @@ class StochasticGradientTree
         double getGamma();
         int getDepth();
         int getTotalNodes();
+        int getMaxDepth();
+        int getMaxLeaves();
         void setLearningRate(double lr);
         double getLearningRate();
         void setBounds(const std::vector<double> &u, const std::vector<double> &l);

@@ -17,6 +17,7 @@ class StreamingGradientTree
 {   
     protected :
     double computePValue(const Split &split, int instances);
+    int maxChildren(const Node &leaf) const;
     public :
     std::vector<FeatureInfo> mFeatureInfo;
     StreamingGradientTreeOptions mOptions;
@@ -37,6 +38,7 @@ class StreamingGradientTree
     int getNumNodes();
     int getNumNodeUpdates();
     int getNumSplits();
+    int getNumLeaves() const;
     int getDepth();
     void update(const std::vector<int> &features, const GradHess &gradHess);
     double predict(const std::vector<int> &features);

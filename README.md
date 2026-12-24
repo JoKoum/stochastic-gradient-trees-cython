@@ -51,6 +51,16 @@ Stochastic Gradient Trees - C++, Python
         tree, _ = train(X, y)
 
 ```
+### Limiting tree size:
+
+Trees grow without limit by default. To bound memory use, for example on long streams, pass `max_depth` (the root counts as depth 1, as in `get_depth()`) and/or `max_leaves`:
+
+```python
+    tree = StochasticGradientTreeClassifier(max_depth=6, max_leaves=32)
+```
+
+Leaves that can no longer split keep updating their predictions.
+
 ### Installation:
 
     pip install .

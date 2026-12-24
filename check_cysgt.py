@@ -70,6 +70,18 @@ def main():
     check("sklearn clone keeps params", (c.batch_size, c.bins) == (1000, 300))
     check("sklearn clone is untrained", not clone(tree).is_fit())
 
+    for params, expected in (({"max_depth": 1}, 1), ({"max_depth": 2}, 2), ({"max_leaves": 3}, 3)):
+        t = clone(SGT(**params))
+        t.fit(Xtr, ytr)
+        r = pickle.loads(pickle.dumps(t))
+        t.fit(Xtr, ytr)
+        r.fit(Xtr, ytr)
+        leaves = (t.get_total_nodes() + 1) // 2  # every split is binary
+        check("limit %s holds, also after pickling" % params,
+              leaves == expected and t.get_depth() <= params.get("max_depth", expected)
+              and np.array_equal(t.predict_proba(Xte), r.predict_proba(Xte)),
+              "(%d leaves, depth %d)" % (leaves, t.get_depth()))
+
     iris = load_iris(as_frame=True)
     Xtr, Xte, ytr, yte = train_test_split(iris.data, iris.target, test_size=0.34, random_state=0)
     ovr = OneVsRestClassifier(SGT())

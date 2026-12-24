@@ -3,7 +3,7 @@ from sklearn.base import BaseEstimator
 
 
 class SGTClassifier(StochasticGradientTree):
-    def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0):
+    def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0, max_depth=None, max_leaves=None):
         super().__init__(
             ob=objective,
             binNo=bins,
@@ -13,7 +13,9 @@ class SGTClassifier(StochasticGradientTree):
             g=gamma,
             upper=upper_bounds,
             lower=lower_bounds,
-            lr=learning_rate
+            lr=learning_rate,
+            max_depth=max_depth,
+            max_leaves=max_leaves
             )
         self._estimator_type = 'classifier'
         self.objective=objective
@@ -24,6 +26,8 @@ class SGTClassifier(StochasticGradientTree):
         self.gamma=gamma
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
+        self.max_depth=max_depth
+        self.max_leaves=max_leaves
         self.lr = learning_rate
 
     # __copy__, __deepcopy__, __getstate__ and __setstate__ have been removed.
@@ -34,7 +38,7 @@ class SGTClassifier(StochasticGradientTree):
 
 
 class SGTRegressor(StochasticGradientTree):
-    def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0):
+    def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1.0, upper_bounds=[], lower_bounds=[], learning_rate=1.0, max_depth=None, max_leaves=None):
         super().__init__(
             ob=objective,
             binNo=bins,
@@ -44,7 +48,9 @@ class SGTRegressor(StochasticGradientTree):
             g=gamma,
             upper=upper_bounds,
             lower=lower_bounds,
-            lr=learning_rate
+            lr=learning_rate,
+            max_depth=max_depth,
+            max_leaves=max_leaves
             )
         self._estimator_type = 'regressor'
         self.objective=objective
@@ -55,11 +61,13 @@ class SGTRegressor(StochasticGradientTree):
         self.gamma=gamma
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
+        self.max_depth=max_depth
+        self.max_leaves=max_leaves
         self.lr = learning_rate
 
 
 class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
-    def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[]):
+    def __init__(self, objective=b"classification", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[], max_depth=None, max_leaves=None):
         super().__init__(
             objective=objective,
             bins=bins,
@@ -69,7 +77,9 @@ class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
             gamma=gamma,
             upper_bounds=upper_bounds,
             lower_bounds=lower_bounds,
-            learning_rate=1.0
+            learning_rate=1.0,
+            max_depth=max_depth,
+            max_leaves=max_leaves
             )
         self.objective=objective
         self.bins=bins
@@ -79,10 +89,12 @@ class StochasticGradientTreeClassifier(SGTClassifier, BaseEstimator):
         self.gamma=gamma
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
+        self.max_depth=max_depth
+        self.max_leaves=max_leaves
 
 
 class StochasticGradientTreeRegressor(SGTRegressor, BaseEstimator):
-    def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[]):
+    def __init__(self, objective=b"regression", bins=64, batch_size=200, epochs=20, m_lambda=0.1, gamma=1, upper_bounds=[], lower_bounds=[], max_depth=None, max_leaves=None):
         super().__init__(
             objective=objective,
             bins=bins,
@@ -92,7 +104,9 @@ class StochasticGradientTreeRegressor(SGTRegressor, BaseEstimator):
             gamma=gamma,
             upper_bounds=upper_bounds,
             lower_bounds=lower_bounds,
-            learning_rate=1.0
+            learning_rate=1.0,
+            max_depth=max_depth,
+            max_leaves=max_leaves
             )
         self.objective=objective
         self.bins=bins
@@ -102,3 +116,5 @@ class StochasticGradientTreeRegressor(SGTRegressor, BaseEstimator):
         self.gamma=gamma
         self.upper_bounds=upper_bounds
         self.lower_bounds=lower_bounds
+        self.max_depth=max_depth
+        self.max_leaves=max_leaves

@@ -13,7 +13,7 @@
 #include <algorithm>
 
 static const char *CYSGT_STATE_MAGIC = "CYSGT";
-static const int   CYSGT_STATE_VERSION = 1;
+static const int   CYSGT_STATE_VERSION = 2;
 
 StochasticGradientTree::StochasticGradientTree()
 {
@@ -32,7 +32,7 @@ StochasticGradientTree::StochasticGradientTree()
 }
 
 
-StochasticGradientTree::StochasticGradientTree(std::string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, std::vector<double> upper = {}, std::vector<double> lower = {}, double lr = 1.0)
+StochasticGradientTree::StochasticGradientTree(std::string ob, int binNo = 64, int batch_size = 200, int epochNo = 20, double l = 0.1, double g = 1.0, std::vector<double> upper = {}, std::vector<double> lower = {}, double lr = 1.0, int maxDepth = 0, int maxLeaves = 0)
 {
     tree = nullptr;
     bins = binNo;
@@ -58,6 +58,8 @@ StochasticGradientTree::StochasticGradientTree(std::string ob, int binNo = 64, i
     options.gracePeriod = batch_size;
     options.lambda = mLambda;
     options.gamma = gamma;
+    options.maxDepth = maxDepth;
+    options.maxLeaves = maxLeaves;
 
     MinMaxProvided = !(upper_bounds.empty() && lower_bounds.empty());
 
@@ -150,6 +152,16 @@ int StochasticGradientTree::getTotalNodes()
         return 0;
     }
     return tree->getNumNodes();
+}
+
+int StochasticGradientTree::getMaxDepth()
+{
+    return options.maxDepth;
+}
+
+int StochasticGradientTree::getMaxLeaves()
+{
+    return options.maxLeaves;
 }
 
 void StochasticGradientTree::setLearningRate(double lr)
@@ -355,7 +367,8 @@ std::string StochasticGradientTree::serialize() const
     os << mLambda << ' ' << gamma << ' ' << learning_rate << '\n';
     os << (MinMaxProvided ? 1 : 0) << ' ' << (isFit ? 1 : 0) << ' ' << samplesSeen << '\n';
     os << options.delta << ' ' << options.gracePeriod << ' ' << options.initialPrediction << ' '
-       << options.lambda << ' ' << options.gamma << '\n';
+       << options.lambda << ' ' << options.gamma << ' '
+       << options.maxDepth << ' ' << options.maxLeaves << '\n';
 
     os << upper_bounds.size();
     for (std::size_t i = 0; i < upper_bounds.size(); i++) os << ' ' << upper_bounds[i];
@@ -424,6 +437,7 @@ void StochasticGradientTree::deserialize(const std::string &state)
     options.initialPrediction = cysgt::readDouble(is);
     options.lambda = cysgt::readDouble(is);
     options.gamma = cysgt::readDouble(is);
+    is >> options.maxDepth >> options.maxLeaves;
 
     is >> n;
     upper_bounds.assign(n, 0.0);
