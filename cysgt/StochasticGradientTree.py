@@ -30,8 +30,7 @@ class SGTClassifier(StochasticGradientTree):
     # PyStochasticGradientTree.__reduce__ now serialises the C++ model and the
     # subclass __dict__, so copy, deepcopy and pickle all work by inheritance.
     # The old __deepcopy__ did `result = self` and mutated it in place, which
-    # returned an alias rather than a copy: sklearn.base.clone and
-    # cross_val_score were sharing a single tree across folds.
+    # returned an alias rather than a copy.
 
 
 class SGTRegressor(StochasticGradientTree):

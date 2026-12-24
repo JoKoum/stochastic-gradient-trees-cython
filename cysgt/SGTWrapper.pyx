@@ -59,15 +59,17 @@ def _sgt_rebuild(cls, bytes state, object attrs):
 
 cdef class PyStochasticGradientTree:
     cdef StochasticGradientTree *_thisptr
-    cdef public bytes ob
-    cdef public int binNo
-    cdef public int batch_size
-    cdef public int epochNo
-    cdef public double l
-    cdef public double g
-    cdef public list upper
-    cdef public list lower
-    cdef public double lr
+    # Not `public`: subclasses keep their own batch_size/lr in __dict__, and a C
+    # property would return a new int each time, which sklearn.clone() rejects.
+    cdef bytes ob
+    cdef int binNo
+    cdef int batch_size
+    cdef int epochNo
+    cdef double l
+    cdef double g
+    cdef list upper
+    cdef list lower
+    cdef double lr
 
     def __cinit__(self):
         # Runs before __init__ and before __setstate__/__reduce__ rebuilding,

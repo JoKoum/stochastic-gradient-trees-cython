@@ -1,0 +1,85 @@
+"""End-to-end check of the compiled cysgt package. Run after `pip install`:
+
+    python check_cysgt.py
+"""
+import copy
+import os
+import pickle
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from sklearn.base import clone
+from sklearn.datasets import load_breast_cancer, load_iris
+from sklearn.model_selection import train_test_split
+
+from cysgt.StochasticGradientTree import StochasticGradientTreeClassifier as SGT
+from cysgt.utils.OneVsRestClassifier import OneVsRestClassifier
+
+# Loads the pickle in a brand new process, predicts, trains further, predicts.
+CHILD = """
+import pickle, sys, numpy as np
+d = pickle.load(open(sys.argv[1], 'rb'))
+t = d['tree']
+before = t.predict_proba(d['Xte'])
+t.fit(d['Xtr'], d['ytr'])
+np.savez(sys.argv[2], before=before, after=t.predict_proba(d['Xte']), nodes=t.get_total_nodes())
+"""
+
+failures = []
+
+
+def check(name, ok, info=""):
+    print("%-4s %s %s" % ("ok" if ok else "FAIL", name, info))
+    if not ok:
+        failures.append(name)
+
+
+def main():
+    data = load_breast_cancer(as_frame=True)
+    X, y = data.data, data.target
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.34, random_state=0)
+
+    tree = SGT()
+    tree.fit(Xtr, ytr)
+    acc = float(np.mean(np.array(tree.predict(Xte)) == yte.to_numpy()))
+    check("breast cancer accuracy > 0.8", acc > 0.8, "(%.3f)" % acc)
+    check("tree has split", tree.get_total_nodes() > 1, "(%d nodes)" % tree.get_total_nodes())
+
+    # Pickle, reload in a new process, continue training there and here.
+    p0 = tree.predict_proba(Xte)
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = os.path.join(tmp, "m.pkl"), os.path.join(tmp, "r.npz")
+        with open(src, "wb") as fh:
+            pickle.dump({"tree": tree, "Xtr": Xtr, "ytr": ytr, "Xte": Xte}, fh)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p or os.getcwd() for p in sys.path))
+        subprocess.run([sys.executable, "-c", CHILD, src, dst], check=True, env=env)
+        with np.load(dst) as r:
+            before, after, nodes = r["before"], r["after"], int(r["nodes"])
+
+    dup = copy.deepcopy(tree)
+    tree.fit(Xtr, ytr)
+    check("reloaded in new process: same predictions", np.array_equal(p0, before))
+    check("resumed training matches uninterrupted",
+          np.array_equal(tree.predict_proba(Xte), after) and nodes == tree.get_total_nodes(),
+          "(%d nodes)" % nodes)
+    check("deepcopy is independent", np.array_equal(dup.predict_proba(Xte), p0))
+
+    c = clone(SGT(batch_size=1000, bins=300))
+    check("sklearn clone keeps params", (c.batch_size, c.bins) == (1000, 300))
+    check("sklearn clone is untrained", not clone(tree).is_fit())
+
+    iris = load_iris(as_frame=True)
+    Xtr, Xte, ytr, yte = train_test_split(iris.data, iris.target, test_size=0.34, random_state=0)
+    ovr = OneVsRestClassifier(SGT())
+    ovr.fit(Xtr, ytr)
+    acc = float(np.mean(ovr.predict(Xte) == yte.to_numpy()))
+    check("iris one-vs-rest accuracy > 0.6", acc > 0.6, "(%.3f)" % acc)
+
+    print("\n%s" % ("FAILED: " + ", ".join(failures) if failures else "ALL CHECKS PASSED"))
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
